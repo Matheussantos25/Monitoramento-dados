@@ -79,3 +79,9 @@ def test_switching_guides_keeps_workout_records_unchanged():
             app.selectbox(key="treino_exercicio").set_value(name).run()
             assert not app.exception
             assert app.session_state["solem_demo_records"] == before
+
+
+def test_pullup_comparison_is_local_lightweight_and_shared():
+    asset = ROOT / "assets/exercise_guide/pullup-grips.webp"
+    assert 0 < asset.stat().st_size < 150_000
+    assert asset.read_bytes() == (ROOT / "android-app/app/src/main/res/drawable/pullup_grips.webp").read_bytes()

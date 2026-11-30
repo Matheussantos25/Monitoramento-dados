@@ -30,6 +30,8 @@ import com.matheussantos.solem.viewmodel.TrainingViewModel
 import com.matheussantos.solem.viewmodel.WorkspaceViewModel
 import com.matheussantos.solem.viewmodel.MenuViewModel
 import com.matheussantos.solem.data.PersonalizationStore
+import com.matheussantos.solem.data.EntryDraftStore
+import com.matheussantos.solem.data.text
 import com.matheussantos.solem.ui.theme.LocalDashboardPreferences
 import com.matheussantos.solem.ui.theme.SolemTheme
 
@@ -40,6 +42,9 @@ val LocalGpsAccount = staticCompositionLocalOf { "" }
 @Composable fun SolemApp(workspaceVm: WorkspaceViewModel = viewModel()) {
     val auth by workspaceVm.state.collectAsStateWithLifecycle()
     val context=LocalContext.current
+    LaunchedEffect(auth.initialized,auth.signedIn,auth.accountId) {
+        if(auth.initialized) WorkoutAlarms.owner(context,if(auth.signedIn)auth.accountId else "")
+    }
     val gpsSession by WalkLocationService.state.collectAsStateWithLifecycle()
     LaunchedEffect(auth.initialized, auth.accountId, auth.signedIn, gpsSession.owner, gpsSession.active) {
         val tracking=gpsSession
@@ -95,6 +100,9 @@ val LocalGpsAccount = staticCompositionLocalOf { "" }
     var welcomeLater by rememberSaveable {mutableStateOf(false)}
     val context = LocalContext.current
     val nav = rememberNavController()
+    val navigationDraft=remember(accountId) {EntryDraftStore(context,accountId,"navigation")}
+    var lastRoute by navigationDraft.text("route") {"0"}
+    val initialRoute=remember(accountId) {lastRoute.takeIf {it.toIntOrNull() in pages.indices || it.startsWith("new-workout/") || it.matches(Regex("edit/[0-9]+"))} ?: "0"}
     val state by vm.state.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -110,9 +118,15 @@ val LocalGpsAccount = staticCompositionLocalOf { "" }
     }
     val activityAvailable=state is TrainingUiState.Ready || state is TrainingUiState.Empty
     val route=backStack?.destination?.route.orEmpty()
-    var trainingSection by rememberSaveable { mutableStateOf("Registrar") }
-    var studySection by rememberSaveable { mutableStateOf("Registrar") }
-    LaunchedEffect(route) {
+    var trainingSection by navigationDraft.text("trainingSection") {"Registrar"}
+    var studySection by navigationDraft.text("studySection") {"Registrar"}
+    val resumableRoute=when(route) {
+        "new-workout/{exercise}" -> backStack?.arguments?.getString("exercise")?.let {"new-workout/${Uri.encode(it)}"}
+        "edit/{id}" -> backStack?.arguments?.getString("id")?.let {"edit/$it"}
+        else -> route.takeIf {it.toIntOrNull() in pages.indices}
+    }
+    LaunchedEffect(route,resumableRoute) {
+        resumableRoute?.let {lastRoute=it}
         if(route=="2" || route=="6") {
             if(route=="2") trainingSection="Evolução física" else studySection="Evolução nos estudos"
             nav.navigate(if(route=="2") "1" else "5") {
@@ -183,7 +197,7 @@ val LocalGpsAccount = staticCompositionLocalOf { "" }
                 Text("Diário indisponível. As metas de saúde aguardam conexão.",Modifier.weight(1f),color=MaterialTheme.colorScheme.error)
                 TextButton(workspaceVm::loadHealth,enabled=!healthState.busy) {Text("Tentar novamente")}
             }
-            NavHost(nav, startDestination = "0") {
+            NavHost(nav, startDestination = initialRoute) {
                 composable("0") { JourneyDashboard(rows,healthState.healthEntries,healthState.healthLoaded && !healthState.healthFailed,
                     activityAvailable,generic,{nav.navigate(it.toString()) {launchSingleTop=true}},
                     {exercise -> nav.navigate("new-workout/${Uri.encode(exercise)}")}, {section -> nav.navigate("health/$section")},
@@ -238,7 +252,7 @@ val LocalGpsAccount = staticCompositionLocalOf { "" }
                     else if (kind(record) in listOf("Saúde", "Alimentação", "Peso")) Text("Este registro legado está na tabela compartilhada. Para novos dados pessoais, use a aba Saúde, que salva em uma tabela privada.", Modifier.padding(16.dp))
                     else if(record.isLanguage()) Page("Editar sessão de idioma") { key(record.id) {LanguageEditor(record,busy,vm,rows) {nav.popBackStack()}} }
                     else key(record.id) { EntryScreen(kind(record), catalog, rows, record, busy,
-                        save = { id, value, _ -> vm.save(id, value) { nav.popBackStack() } }) }
+                        save = { id, value, done -> vm.save(id, value) { done(); nav.popBackStack() } }) }
                 }
             }
         }

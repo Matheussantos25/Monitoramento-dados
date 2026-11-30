@@ -4,6 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.matheussantos.solem.data.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.matheussantos.solem.data.model.*
@@ -19,48 +25,58 @@ import java.time.ZoneOffset
     batch: (List<TrainingMutation>, () -> Unit) -> Unit = { _, _ -> }, embedded: Boolean = false,
     initialDate: String = today().toString(), initialExercise: String? = null
 ) {
-    var date by rememberSaveable(initialDate, existing?.id) { mutableStateOf(existing?.data ?: initialDate) }
-    var time by rememberSaveable { mutableStateOf(existing?.horario ?: LocalTime.now(ZoneOffset.ofHours(-3)).withNano(0).toString()) }
-    var exercise by rememberSaveable(initialExercise, existing?.id) {
-        mutableStateOf(existing?.exercicio ?: initialExercise?.takeIf { it in catalog.exercises } ?: catalog.exercises.first())
+    val context=LocalContext.current
+    val walkState by WalkLocationService.state.collectAsStateWithLifecycle()
+    val account=LocalGpsAccount.current
+    val formKey="$type:${existing?.id ?: "new"}:${initialExercise.orEmpty()}"
+    val draft=remember(account,formKey) {EntryDraftStore(context,account,formKey)}
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(draft,lifecycle) {
+        val observer=LifecycleEventObserver { _,event -> if(event==Lifecycle.Event.ON_STOP) draft.flush() }
+        lifecycle.addObserver(observer)
+        onDispose {lifecycle.removeObserver(observer);draft.flush()}
     }
-    var series by rememberSaveable { mutableStateOf((existing?.series ?: 1).toString()) }
-    var reps by rememberSaveable { mutableStateOf((existing?.repeticoes ?: 0).toString()) }
-    var load by rememberSaveable { mutableStateOf((existing?.loadKg ?: 0.0).toString()) }
-    var withWeight by rememberSaveable(existing?.id) { mutableStateOf((existing?.loadKg ?: 0.0) > 0.0) }
-    var duration by rememberSaveable { mutableStateOf((existing?.durationMinutes ?: 0).toString()) }
-    var distance by rememberSaveable { mutableStateOf((existing?.distanceKm ?: 0.0).toString()) }
-    var rest by rememberSaveable { mutableStateOf((existing?.restSeconds ?: 60).toString()) }
-    var measuredSeconds by rememberSaveable { mutableStateOf<Long?>(null) }
-    var timingSource by rememberSaveable { mutableStateOf("") }
-    var iso by rememberSaveable { mutableStateOf(existing?.extra("isometria_segundos")?.ifBlank { "0" } ?: "0") }
-    var mood by rememberSaveable { mutableStateOf(existing?.extra("humor")?.ifBlank { "Normal" } ?: "Normal") }
-    var rounds by rememberSaveable { mutableStateOf("5") }
-    var format by rememberSaveable { mutableStateOf("Exercício isolado") }
-    var healthy by rememberSaveable { mutableStateOf(existing?.healthyFood.orEmpty()) }
-    var junk by rememberSaveable { mutableStateOf(existing?.junkFood.orEmpty()) }
-    var mealType by rememberSaveable { mutableStateOf(existing?.extra("tipo_refeicao")?.ifBlank { "Almoço" } ?: "Almoço") }
-    var weight by rememberSaveable { mutableStateOf((existing?.bodyWeight ?: 0.0).toString()) }
-    var session by rememberSaveable { mutableStateOf(when {
+    var date by draft.text("date") { existing?.data ?: initialDate }
+    var time by draft.text("time") { existing?.horario ?: LocalTime.now(ZoneOffset.ofHours(-3)).withNano(0).toString() }
+    var exercise by draft.text("exercise") { existing?.exercicio ?: initialExercise?.takeIf { it in catalog.exercises } ?: catalog.exercises.first() }
+    var series by draft.text("series") { (existing?.series ?: 1).toString() }
+    var reps by draft.text("reps") { (existing?.repeticoes ?: 0).toString() }
+    var load by draft.text("load") { (existing?.loadKg ?: 0.0).toString() }
+    var withWeight by draft.flag("withWeight") { (existing?.loadKg ?: 0.0) > 0.0 }
+    var duration by draft.text("duration") { (existing?.durationMinutes ?: 0).toString() }
+    var distance by draft.text("distance") { (existing?.distanceKm ?: 0.0).toString() }
+    var rest by draft.text("rest") { (existing?.restSeconds ?: 60).toString() }
+    var measuredSeconds by draft.optionalLong("measuredSeconds")
+    var timingSource by draft.text("timingSource") { "" }
+    var iso by draft.text("iso") { existing?.extra("isometria_segundos")?.ifBlank { "0" } ?: "0" }
+    var mood by draft.text("mood") { existing?.extra("humor")?.ifBlank { "Normal" } ?: "Normal" }
+    var rounds by draft.text("rounds") { "5" }
+    var format by draft.text("format") { "Exercício isolado" }
+    var healthy by draft.text("healthy") { existing?.healthyFood.orEmpty() }
+    var junk by draft.text("junk") { existing?.junkFood.orEmpty() }
+    var mealType by draft.text("mealType") { existing?.extra("tipo_refeicao")?.ifBlank { "Almoço" } ?: "Almoço" }
+    var weight by draft.text("weight") { (existing?.bodyWeight ?: 0.0).toString() }
+    var session by draft.text("session") { when {
         existing?.extra("tipo_sessao") == "Leitura / Prática" -> "Leitura / Prática"
         existing?.extra("fonte_questoes") == "Anki" || existing?.exercicio in catalog.decks -> "Revisão (Anki)"
         (existing?.number("tempo_video") ?: 0.0) > 0 && (existing?.number("q_certas") ?: 0.0) + (existing?.number("q_erradas") ?: 0.0) == 0.0 -> "Vídeo aula"
         else -> "Questões"
-    }) }
-    var subject by rememberSaveable { mutableStateOf(existing?.exercicio ?: nextSubject(rows, catalog)) }
-    var topics by rememberSaveable { mutableStateOf(existing?.extra("topico_edital").orEmpty()) }
-    var correct by rememberSaveable { mutableStateOf(existing?.extra("q_certas")?.ifBlank { "0" } ?: "0") }
-    var wrong by rememberSaveable { mutableStateOf(existing?.extra("q_erradas")?.ifBlank { "0" } ?: "0") }
-    var video by rememberSaveable { mutableStateOf(existing?.extra("tempo_video")?.ifBlank { "0" } ?: "0") }
-    var source by rememberSaveable { mutableStateOf(existing?.extra("fonte_questoes")?.ifBlank { catalog.sources.first() } ?: catalog.sources.first()) }
+    } }
+    var subject by draft.text("subject") { existing?.exercicio ?: nextSubject(rows, catalog) }
+    var topics by draft.text("topics") { existing?.extra("topico_edital").orEmpty() }
+    var correct by draft.text("correct") { existing?.extra("q_certas")?.ifBlank { "0" } ?: "0" }
+    var wrong by draft.text("wrong") { existing?.extra("q_erradas")?.ifBlank { "0" } ?: "0" }
+    var video by draft.text("video") { existing?.extra("tempo_video")?.ifBlank { "0" } ?: "0" }
+    var source by draft.text("source") { existing?.extra("fonte_questoes")?.ifBlank { catalog.sources.first() } ?: catalog.sources.first() }
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf(false) }
     var showWhen by rememberSaveable { mutableStateOf(false) }
     val imported = existing?.extra("origem_importacao") == "simulado_json"
-    val done = { success = true; error = null }
+    val done = { draft.clear(); success = true; error = null }
     val fields: @Composable ColumnScope.() -> Unit = {
         if(type == "Treino") {
             if(existing == null) WorkoutMediaPanel()
+            Text("Rascunho guardado neste aparelho. Só entra no histórico ao salvar.", style=MaterialTheme.typography.bodySmall)
             AssistChip(onClick={showWhen=!showWhen},label={Text("${if(date==today().toString()) "Hoje" else date} · ${time.take(5)} · alterar horário")})
         }
         if(type != "Treino" || showWhen) {
@@ -79,10 +95,10 @@ import java.time.ZoneOffset
                 }
                 if (format.startsWith("Circuito")) {
                     Text("1 round = 5 barras + 10 flexões + 15 agachamentos")
-                    TimerPanel(fixedSeconds = 1200)
+                    ExerciseClock("Circuito · 20 minutos",1200,null,"$formKey:circuit:countdown")
                     Field("Rounds completos", rounds, true) { rounds = it }
                 } else {
-                    key(date,existing?.id) {VoiceInput("Agachamento, 3 séries de 20, descanso de 60 segundos.",busy || WalkLocationService.state.value.active,
+                    key(date,existing?.id) {VoiceInput("Agachamento, 3 séries de 20, descanso de 60 segundos.",busy || walkState.active,
                         parse={text->parseWorkoutVoice(text,catalog.exercises,exercise).also {draft->
                             require(draft.values.keys.all {it in catalog.workoutFields(draft.exercise)}) {"Há medidas que não pertencem a este exercício. Confira exercício, duração e repetições."}
                         }}, apply={draft->
@@ -151,7 +167,7 @@ import java.time.ZoneOffset
                         if ("duracao_min" in workoutFields || "isometria_segundos" in workoutFields) { seconds ->
                             if ("duracao_min" in workoutFields) { duration = workoutMinutes(seconds).toString(); measuredSeconds = seconds; timingSource = "timer" }
                             else iso = seconds.toString()
-                        } else null)
+                        } else null, scopeKey=formKey)
                     if ("duracao_min" in workoutFields) Field("Duração (min)", duration, true) { duration = it; measuredSeconds = null }
                     if ("distancia_km" in workoutFields) Field("Distância (km)", distance, true) { distance = it }
                     if (exercise in listOf("Caminhada", "Corrida")) GpsDistanceTracker(

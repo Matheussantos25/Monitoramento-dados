@@ -18,6 +18,7 @@ function tick(now){if(!playing)return;if(started===null)started=now;const elapse
 function start(){if(!data?.motion||data.motion.frames.length<2||(reduced.matches || data?.comfort)||!$("panel").open)return;
   if(playing){stop();return}playing=true;started=null;lastPaint=-Infinity;select(0);$("play").textContent="Pausar movimento";raf=requestAnimationFrame(tick);}
 function render(args){const changed=data?.exercise!==args.exercise;stop();if(changed){position=0;$("panel").open=false}data=args;stop();
+  $("gripComparison").hidden=!["pronated","supinated"].includes(data.guide.grip);
   $("summary").textContent=`Ver execução e pegada · ${data.exercise}`;$("title").textContent=data.exercise;$("view").textContent=data.guide.view;$("notice").textContent=data.notice;$("avoid").textContent=data.guide.avoid;
   $("cues").replaceChildren();for(const cue of data.guide.cues){const li=document.createElement("li");li.textContent=cue;$("cues").appendChild(li)}
   $("source").hidden=!data.guide.source?.startsWith("https://");if(!$("source").hidden)$("source").href=data.guide.source;

@@ -1,6 +1,9 @@
 package com.matheussantos.solem.ui
 
 import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.matheussantos.solem.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -85,6 +88,12 @@ import kotlinx.serialization.json.Json
                 Text(if(expanded) "Fechar guia · $exercise" else "Ver execução e pegada · $exercise")
             }
             if(expanded) {
+                if(guide.grip in listOf("pronated","supinated")) {
+                    Image(painterResource(R.drawable.pullup_grips),
+                        contentDescription="Pronada: palmas para longe de você. Supinada: palmas para você. Corpos e mãos comparados lado a lado.",
+                        modifier=Modifier.fillMaxWidth().aspectRatio(1.5f))
+                    Text("Detalhes ampliados: vista de quem segura a barra.",style=MaterialTheme.typography.bodySmall)
+                }
                 if(grip != null) {
                     Text("Pegada ${grip.title.lowercase()}", color=MaterialTheme.colorScheme.primary, style=MaterialTheme.typography.titleMedium)
                     Text(grip.instruction,style=MaterialTheme.typography.bodyMedium)
