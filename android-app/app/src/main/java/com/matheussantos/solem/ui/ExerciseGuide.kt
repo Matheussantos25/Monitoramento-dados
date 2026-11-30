@@ -8,6 +8,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -29,7 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.matheussantos.solem.domain.*
 import kotlinx.serialization.json.Json
 
-/** Local vectors only: no account data, WebView, network request or autoplay. */
+/** Local illustrations and vectors: no account data, WebView, network request or autoplay. */
 @Composable fun ExerciseGuide(exercise: String) {
     val context = LocalContext.current
     val catalog = remember {
@@ -90,8 +93,10 @@ import kotlinx.serialization.json.Json
             if(expanded) {
                 if(guide.grip in listOf("pronated","supinated")) {
                     Image(painterResource(R.drawable.pullup_grips),
-                        contentDescription="Pronada: palmas para longe de você. Supinada: palmas para você. Corpos e mãos comparados lado a lado.",
-                        modifier=Modifier.fillMaxWidth().aspectRatio(1.5f))
+                        contentDescription=if(guide.grip=="supinated") "Supinada: palmas voltadas para você. Corpo e detalhe das mãos." else "Pronada: palmas para longe de você. Corpo e detalhe das mãos.",
+                        contentScale=ContentScale.FillHeight,
+                        alignment=if(guide.grip=="supinated") Alignment.CenterEnd else Alignment.CenterStart,
+                        modifier=Modifier.widthIn(max=440.dp).fillMaxWidth().aspectRatio(640f/853f).clipToBounds())
                     Text("Detalhes ampliados: vista de quem segura a barra.",style=MaterialTheme.typography.bodySmall)
                 }
                 if(grip != null) {
