@@ -43,7 +43,7 @@ private fun splitFoods(text: String) = text.split(",").map { it.trim() }.filter 
 @Composable fun HealthPage(catalog: Catalog, vm: WorkspaceViewModel,initialSection:Int=-1) {
     val context=LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
-    var selected by rememberSaveable(initialSection) { mutableIntStateOf(initialSection.coerceIn(-1,4)) }
+    var selected by rememberSaveable(initialSection) { mutableIntStateOf(initialSection.takeIf { it in -1..3 } ?: -1) }
     var dayText by rememberSaveable { mutableStateOf(today().toString()) }
     var deleting by remember { mutableStateOf<HealthEntry?>(null) }
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -75,7 +75,7 @@ private fun splitFoods(text: String) = text.split(",").map { it.trim() }.filter 
         if (state.failed) Text(state.message ?: "Falha no diário. Confira a sessão e a migração 20260923_health_diary.sql.",
             color = MaterialTheme.colorScheme.error)
         TextButton(onClick = vm::loadHealth, enabled = !state.busy) { Text("Atualizar diário") }
-        val tabs = listOf("Alimentação", "Água", "Peso", "Sono", "Fotos")
+        val tabs = listOf("Alimentação", "Água", "Peso", "Sono")
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             FilterChip(selected=selected==-1,onClick={selected=-1},label={Text("Resumo")})
             tabs.forEachIndexed { index,name -> FilterChip(selected=selected==index,onClick={selected=index},label={Text(name)}) }
@@ -175,7 +175,7 @@ private fun splitFoods(text: String) = text.split(",").map { it.trim() }.filter 
                 PrivateWeightLine(state.healthEntries)
             }
             3 -> DailySleep(day, sleep, state.busy, vm)
-            4 -> ProgressPhotosPage(vm, day)
+
         }
     }
     if(pickingDate) {

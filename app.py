@@ -16,7 +16,7 @@ from solem_ui import apply_theme, shell, overview, section_intro, goal_panel
 from solem_health import (training_measure_stats, training_category_stats, training_recommendation,
                           workout_fields, optional_workout_load, workout_load, format_one_decimal, now_local)
 from solem_gps import gps_distance_tracker
-from solem_workout_timer import workout_timer, apply_timing_event
+from solem_workout_timer import workout_timer, apply_timing_event, duration_minutes, duration_seconds, record_duration_seconds
 from solem_exercise_guide import exercise_guide
 from solem_account import DEFAULTS, generic_account, personal_study_topics
 
@@ -819,6 +819,7 @@ if pagina == "Treino":
             if 'carga_kg' in spoken['values'] and optional_workout_load(selected):
                 st.session_state[f'treino_tipo_carga_{selected}'] = "Com peso" if spoken['values']['carga_kg'] > 0 else "Normal (sem peso extra)"
             if 'duracao_min' in spoken['values']:
+                if selected == 'Subida Escada (Andares)': st.session_state[f'treino_duracao_seg_{selected}'] = 0
                 st.session_state.pop(f'treino_tempo_medido_{selected}', None)
         exercicio_input = st.selectbox("Exercício", exercicios_disponiveis, key="treino_exercicio")
         exercise_guide(exercicio_input)
@@ -863,7 +864,7 @@ if pagina == "Treino":
                                                max_value=86400, value=60, step=15, key=rest_key)
                 st.caption("Este valor configura o temporizador ao lado. Você inicia cada intervalo quando quiser.")
         measured_time = st.session_state.get(f"treino_tempo_medido_{exercicio_input}")
-        if measured_time:
+        if measured_time and exercicio_input != "Subida Escada (Andares)":
             st.caption(f"Tempo medido: {measured_time['seconds'] // 60} min {measured_time['seconds'] % 60:02d} s. "
                        "O campo em minutos é arredondado para cima; os segundos exatos são preservados ao salvar sem alterar a duração.")
         with_weight = True
@@ -895,6 +896,7 @@ if pagina == "Treino":
             if exercicio_input in ("Prancha", "L-Sit", "Handstand (Parada de Mãos)"):
                 labels["repeticoes"] = "Tentativas / repetições"
             values = {}
+            stair_seconds = 0
             columns = st.columns(min(2, len(fields)))
             for index, field in enumerate(fields):
                 if field == "carga_kg" and not with_weight:
@@ -905,7 +907,11 @@ if pagina == "Treino":
                     continue
                 with columns[index % len(columns)]:
                     key = "treino_distancia" if field == "distancia_km" else f"treino_{field}_{exercicio_input}"
-                    if field in ("carga_kg", "distancia_km"):
+                    if field == "duracao_min" and exercicio_input == "Subida Escada (Andares)":
+                        values[field] = st.number_input("Duração — minutos", min_value=0, max_value=1440, value=0, step=1, key=key)
+                        stair_seconds = st.number_input("Duração — segundos", min_value=0, max_value=59, value=0, step=1,
+                                                        key=f"treino_duracao_seg_{exercicio_input}")
+                    elif field in ("carga_kg", "distancia_km"):
                         values[field] = st.number_input(labels[field], min_value=0.0, value=0.0,
                                                         step=0.01 if field == "distancia_km" else 0.5, key=key)
                     else:
@@ -925,7 +931,15 @@ if pagina == "Treino":
                 grupo = next((g for g, l in EXERCICIOS_PRESETADOS.items() if exercicio_input in l), "Outro")
                 mochila_json = {"humor": humor, "isometria_tentativas": isometria_tentativas,
                                 "isometria_segundos": values.get("isometria_segundos", 0)}
-                if measured_time and values.get("duracao_min") == measured_time["minutes"]:
+                if exercicio_input == "Subida Escada (Andares)":
+                    try:
+                        exact_seconds = duration_seconds(values["duracao_min"], stair_seconds)
+                    except ValueError as error:
+                        st.error(str(error)); st.stop()
+                    values["duracao_min"] = duration_minutes(exact_seconds)
+                    mochila_json["tempo_treino_segundos"] = exact_seconds
+                    mochila_json["origem_tempo_treino"] = "manual"
+                elif measured_time and values.get("duracao_min") == measured_time["minutes"]:
                     mochila_json["tempo_treino_segundos"] = measured_time["seconds"]
                     mochila_json["origem_tempo_treino"] = measured_time["source"]
                 dados = {
@@ -1029,7 +1043,7 @@ if pagina == "Evolução física":
         total_reps = int(pd.to_numeric(df_filtrado['repeticoes'], errors='coerce').fillna(0).sum())
         carga_max = pd.to_numeric(df_filtrado['carga_kg'], errors='coerce').max()
         distancia_total = pd.to_numeric(df_filtrado['distancia_km'], errors='coerce').fillna(0).sum()
-        duracao_total = pd.to_numeric(df_filtrado['duracao_min'], errors='coerce').fillna(0).sum()
+        duracao_total_seg = sum(record_duration_seconds(row) for row in df_filtrado.to_dict('records'))
         hoje_data = pd.Timestamp(now_local().date())
         reps_treino_hoje = int(pd.to_numeric(df_filtrado.loc[df_filtrado['data'] == hoje_data, 'repeticoes'], errors='coerce').fillna(0).sum())
         if total_reps > 0 or not ex_selecionados:
@@ -1042,7 +1056,7 @@ if pagina == "Evolução física":
             <div class="neon-card card-emerald"><div class="card-title">Repetições (total)</div><div class="card-value">{total_reps}</div></div>
             <div class="neon-card card-violet"><div class="card-title">Carga máxima</div><div class="card-value">{(carga_max if pd.notna(carga_max) else 0):.1f} kg</div></div>
             <div class="neon-card card-cyan"><div class="card-title">Distância</div><div class="card-value">{distancia_total:.2f} km</div></div>
-            <div class="neon-card card-violet"><div class="card-title">Duração</div><div class="card-value">{duracao_total:.0f} min</div></div>
+            <div class="neon-card card-violet"><div class="card-title">Duração</div><div class="card-value">{duracao_total_seg // 60} min {duracao_total_seg % 60:02d} s</div></div>
         </div>
         """, unsafe_allow_html=True)
         st.write("---")
@@ -1071,7 +1085,7 @@ if pagina == "Evolução física":
         st.markdown("#### Tempo de cardio e isometria")
         df_dur = df_filtrado[(df_filtrado['isometria_segundos'] > 0) | (df_filtrado['duracao_min'] > 0)].copy()
         if not df_dur.empty:
-            df_dur['tempo_total'] = df_dur.apply(lambda row: row['isometria_segundos'] if row['isometria_segundos'] > 0 else row['duracao_min'], axis=1)
+            df_dur['tempo_total'] = df_dur.apply(lambda row: row['isometria_segundos'] if row['isometria_segundos'] > 0 else record_duration_seconds(row) / 60, axis=1)
             df_dur['tipo_tempo'] = df_dur.apply(lambda row: 'Segundos' if row['isometria_segundos'] > 0 else 'Minutos', axis=1)
             df_dur['dia_formatado'] = df_dur['data'].dt.strftime('%d/%m')
             fig_dur = px.bar(df_dur, x='dia_formatado', y='tempo_total', color='tipo_tempo', text_auto=True, barmode='group')
@@ -1764,6 +1778,9 @@ if pagina in ("Configurações", "Treino", "Estudar"):
                     with info:
                         st.markdown(f"**{formatar_registro(record)}**")
                         st.caption(f"{record['data_formatada']} às {str(record['horario'])[:5]} · Registro #{record_id}")
+                        if record['exercicio'] == "Subida Escada (Andares)":
+                            total_seconds = record_duration_seconds(record)
+                            st.caption(f"Duração: {total_seconds // 60} min {total_seconds % 60:02d} s")
                     with edit_action:
                         if st.button("Editar", key=f"manage_edit_{pagina}_{record_id}"):
                             st.session_state[f"manage_selected_{pagina}"] = record_id
@@ -1911,7 +1928,14 @@ if pagina in ("Configurações", "Treino", "Estudar"):
                         new_desc = st.number_input("Descanso (seg)", min_value=0, value=int(desc_val if pd.notnull(desc_val) else 0))
                     with c5:
                         dur_val = row_data.get('duracao_min', 0)
-                        new_dur = st.number_input("Duração Cardio (min)", min_value=0, value=int(dur_val if pd.notnull(dur_val) else 0))
+                        if row_data['exercicio'] == "Subida Escada (Andares)":
+                            old_seconds = record_duration_seconds(row_data)
+                            edit_minutes = st.number_input("Duração — minutos", min_value=0, max_value=1440, value=old_seconds // 60)
+                            edit_seconds = st.number_input("Duração — segundos", min_value=0, max_value=59, value=old_seconds % 60)
+                            new_exact_seconds = edit_minutes * 60 + edit_seconds
+                            new_dur = (new_exact_seconds + 59) // 60
+                        else:
+                            new_dur = st.number_input("Duração Cardio (min)", min_value=0, value=int(dur_val if pd.notnull(dur_val) else 0))
                         dist_val = row_data.get('distancia_km', 0.0)
                         new_dist = st.number_input("Distância (km)", min_value=0.0, value=float(dist_val if pd.notnull(dist_val) else 0.0))
                     humores = ["Normal", "Motivado", "Desmotivado"]
@@ -1954,6 +1978,13 @@ if pagina in ("Configurações", "Treino", "Estudar"):
                     update_data["descanso_seg"] = new_desc
                     update_data["duracao_min"] = new_dur
                     update_data["distancia_km"] = new_dist
+                    if row_data['exercicio'] == "Subida Escada (Andares)":
+                        try:
+                            duration_minutes(new_exact_seconds)
+                        except ValueError as error:
+                            st.error(str(error)); st.stop()
+                        extras["tempo_treino_segundos"] = new_exact_seconds
+                        extras["origem_tempo_treino"] = "manual"
                     extras["isometria_segundos"] = new_iso
                     extras["humor"] = new_humor
                     update_data["dados_extras"] = extras

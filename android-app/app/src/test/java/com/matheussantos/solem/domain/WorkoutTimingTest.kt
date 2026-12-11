@@ -16,5 +16,14 @@ class WorkoutTimingTest {
         assertEquals(1, workoutMinutes(60))
         assertEquals(3, workoutMinutes(125))
     }
+    @Test fun stairsAcceptMinutesAndSecondsAndLegacyRecords() {
+        assertEquals(218L, workoutSeconds(3,38))
+        assertEquals(38L, workoutSeconds(0,38))
+        val row = com.matheussantos.solem.data.model.TrainingRecord(1,"2026-12-11","13:14","Pernas","Subida Escada (Andares)", durationMinutes=4,
+            extras=kotlinx.serialization.json.buildJsonObject { put("tempo_treino_segundos",kotlinx.serialization.json.JsonPrimitive(218)) })
+        assertEquals(218L,row.workoutSeconds())
+        assertEquals(180L,row.copy(durationMinutes=3,extras=kotlinx.serialization.json.JsonObject(emptyMap())).workoutSeconds())
+    }
+    @Test(expected = IllegalArgumentException::class) fun rejectsInvalidSeconds() { workoutSeconds(3,60) }
     @Test(expected = IllegalArgumentException::class) fun invalidDuration() { workoutMinutes(-1) }
 }

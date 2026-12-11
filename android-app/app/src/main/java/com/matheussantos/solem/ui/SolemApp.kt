@@ -282,6 +282,7 @@ fun kind(row: TrainingRecord) = when(row.group) {
                 val detail = when {
                     row.isLanguage() -> "${row.extra("atividade_idioma")} · ${row.durationMinutes} min"
                     row.group == "Estudos" -> "${row.repeticoes} questões · ${row.durationMinutes} min"
+                    row.exercicio=="Subida Escada (Andares)" -> "${row.repeticoes} andares · ${row.workoutSeconds()/60} min ${row.workoutSeconds()%60} s"
                     row.distanceKm > 0 -> "%.2f km".format(row.distanceKm)
                     row.repeticoes > 0 -> "${row.repeticoes} repetições"
                     row.durationMinutes > 0 -> "${row.durationMinutes} min"

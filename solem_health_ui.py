@@ -38,7 +38,7 @@ def _delete(client, entry_id, demo):
 
 def health_page(client, healthy_options, occasional_options, demo=False):
     section_intro("SAÚDE / DIÁRIO", "Seu cuidado, dia após dia.",
-                  "Alimentação, água, peso, sono e fotos em um só lugar. Registros privados e manuais.")
+                  "Alimentação, água, peso e sono em um só lugar. Registros privados e manuais.")
     st.caption("Registros antigos em treinos não são migrados automaticamente porque aquela tabela ainda é compartilhada.")
     try: entries = list_entries(client, demo=demo)
     except Exception:
@@ -57,7 +57,7 @@ def health_page(client, healthy_options, occasional_options, demo=False):
     cols[1].metric("Água registrada", f"{water:,} ml".replace(",", "."))
     cols[2].metric("Peso", f"{float(weight['details']['kg']):g} kg" if weight else "—")
     cols[3].metric("Sono", f"{sleep['details']['duracao_min']} min" if sleep else "—")
-    food_tab, water_tab, weight_tab, sleep_tab, photo_tab = st.tabs(["Alimentação", "Água", "Peso", "Sono", "Fotos"])
+    food_tab, water_tab, weight_tab, sleep_tab = st.tabs(["Alimentação", "Água", "Peso", "Sono"])
 
     with food_tab:
         from solem_meal_photo_ui import daily_metrics, nutrient_metrics, review_meal
@@ -247,7 +247,3 @@ def health_page(client, healthy_options, occasional_options, demo=False):
             _save(client, day, wake.strftime("%H:%M:%S"), "sleep", period,
                   "Sono atualizado." if sleep else "Sono registrado.", old=sleep, demo=demo)
         if sleep: st.caption("Duração calculada dos horários informados, sem monitoramento automático.")
-
-    with photo_tab:
-        from solem_photos_ui import photo_journal
-        photo_journal(day, demo=demo)

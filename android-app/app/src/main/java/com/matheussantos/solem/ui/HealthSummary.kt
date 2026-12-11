@@ -49,9 +49,8 @@ import java.util.Locale
     }
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         HealthTile("Peso",weight?.let {String.format(Locale.forLanguageTag("pt-BR"),"%.1f kg",it)} ?: "—","Seu histórico",Icons.Outlined.MonitorWeight,Modifier.weight(1f)) {select(2)}
-        HealthTile("Fotos","Sua evolução","Rosto e corpo",Icons.Outlined.PhotoCamera,Modifier.weight(1f)) {select(4)}
     }
-    Text("Seu diário é privado. Peso e fotos não aumentam XP. Valores ausentes ficam em branco, sem avaliações do corpo.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Seu diário é privado. Peso não aumenta XP. Valores ausentes ficam em branco, sem avaliações do corpo.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable private fun HealthTile(title:String,value:String,caption:String,icon:ImageVector,modifier:Modifier,onClick:()->Unit) {

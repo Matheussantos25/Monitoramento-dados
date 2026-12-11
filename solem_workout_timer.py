@@ -1,5 +1,6 @@
 """Workout clocks and validated transfer to the existing training fields."""
 import math
+import json
 from pathlib import Path
 import streamlit.components.v1 as components
 
@@ -39,7 +40,9 @@ def apply_timing_event(state, exercise, fields, event, source):
             if km is not None and (not math.isfinite(km) or not 0 <= km <= 1000):
                 return
             if "duracao_min" in fields:
-                state[f"treino_duracao_min_{exercise}"] = minutes
+                state[f"treino_duracao_min_{exercise}"] = seconds // 60 if exercise == "Subida Escada (Andares)" else minutes
+                if exercise == "Subida Escada (Andares)":
+                    state[f"treino_duracao_seg_{exercise}"] = seconds % 60
                 state[f"treino_tempo_medido_{exercise}"] = {"seconds": seconds, "minutes": minutes, "source": source}
             elif "isometria_segundos" in fields:
                 state[f"treino_isometria_segundos_{exercise}"] = seconds
@@ -51,3 +54,22 @@ def apply_timing_event(state, exercise, fields, event, source):
         return
     state[event_key] = event["id"]
     return True
+
+
+def duration_seconds(minutes, seconds):
+    minutes, seconds = int(minutes), int(seconds)
+    if minutes < 0 or not 0 <= seconds < 60 or minutes * 60 + seconds > 86400:
+        raise ValueError("Informe minutos e segundos válidos (segundos de 0 a 59, até 24 horas).")
+    return minutes * 60 + seconds
+
+
+def record_duration_seconds(record):
+    extras = record.get("dados_extras") or {}
+    if isinstance(extras, str):
+        try: extras = json.loads(extras)
+        except (ValueError, TypeError): extras = {}
+    exact = extras.get("tempo_treino_segundos") if isinstance(extras, dict) else None
+    if isinstance(exact, (int, float)) and math.isfinite(exact) and 0 <= exact <= 86400:
+        return int(exact)
+    minutes = record.get("duracao_min") or 0
+    return int(float(minutes) * 60) if math.isfinite(float(minutes)) else 0

@@ -43,7 +43,8 @@ import java.time.ZoneOffset
     var reps by draft.text("reps") { (existing?.repeticoes ?: 0).toString() }
     var load by draft.text("load") { (existing?.loadKg ?: 0.0).toString() }
     var withWeight by draft.flag("withWeight") { (existing?.loadKg ?: 0.0) > 0.0 }
-    var duration by draft.text("duration") { (existing?.durationMinutes ?: 0).toString() }
+    var duration by draft.text("duration") { (if(existing?.exercicio=="Subida Escada (Andares)") existing.workoutSeconds()/60 else existing?.durationMinutes ?: 0).toString() }
+    var durationRemainder by draft.text("durationSeconds") { (if(existing?.exercicio=="Subida Escada (Andares)") existing.workoutSeconds()%60 else 0).toString() }
     var distance by draft.text("distance") { (existing?.distanceKm ?: 0.0).toString() }
     var rest by draft.text("rest") { (existing?.restSeconds ?: 60).toString() }
     var measuredSeconds by draft.optionalLong("measuredSeconds")
@@ -102,12 +103,12 @@ import java.time.ZoneOffset
                         parse={text->parseWorkoutVoice(text,catalog.exercises,exercise).also {draft->
                             require(draft.values.keys.all {it in catalog.workoutFields(draft.exercise)}) {"Há medidas que não pertencem a este exercício. Confira exercício, duração e repetições."}
                         }}, apply={draft->
-                            if(exercise!=draft.exercise){series="1";reps="0";load="0";withWeight=false;duration="0";distance="0";rest="60";iso="0";measuredSeconds=null}
+                            if(exercise!=draft.exercise){series="1";reps="0";load="0";withWeight=false;duration="0";durationRemainder="0";distance="0";rest="60";iso="0";measuredSeconds=null}
                             exercise=draft.exercise
                             draft.values.forEach {(field,value)-> when(field){
                                 "series"->series=value.toInt().toString(); "repeticoes"->reps=value.toInt().toString()
                                 "carga_kg"->{load=value.toString();withWeight=value>0}; "descanso_seg"->rest=value.toInt().toString()
-                                "duracao_min"->{duration=value.toInt().toString();measuredSeconds=null}
+                                "duracao_min"->{duration=value.toInt().toString();durationRemainder="0";measuredSeconds=null}
                                 "distancia_km"->distance=value.toString(); "isometria_segundos"->iso=value.toInt().toString()
                             }}
                             success=false
@@ -117,7 +118,7 @@ import java.time.ZoneOffset
                         else if (exercise != it) {
                             exercise = it
                             series = "1"; reps = "0"; load = "0"; withWeight=false; duration = "0"
-                            distance = "0"; rest = "60"; iso = "0"; measuredSeconds = null
+                            durationRemainder = "0"; distance = "0"; rest = "60"; iso = "0"; measuredSeconds = null
                         }
                     }
                     ExerciseGuide(exercise)
@@ -165,10 +166,16 @@ import java.time.ZoneOffset
                     if ("descanso_seg" in workoutFields) Field("Descanso entre séries (seg)", rest, true) { rest = it }
                     WorkoutTimingPanel(exercise, if ("descanso_seg" in workoutFields) (rest.toIntOrNull() ?: 0).coerceIn(0, 86400) else null,
                         if ("duracao_min" in workoutFields || "isometria_segundos" in workoutFields) { seconds ->
-                            if ("duracao_min" in workoutFields) { duration = workoutMinutes(seconds).toString(); measuredSeconds = seconds; timingSource = "timer" }
+                            if ("duracao_min" in workoutFields) {
+                                duration = (if(exercise=="Subida Escada (Andares)") seconds/60 else workoutMinutes(seconds)).toString()
+                                durationRemainder = (seconds%60).toString(); measuredSeconds = seconds; timingSource = "timer"
+                            }
                             else iso = seconds.toString()
                         } else null, scopeKey=formKey)
-                    if ("duracao_min" in workoutFields) Field("Duração (min)", duration, true) { duration = it; measuredSeconds = null }
+                    if ("duracao_min" in workoutFields) {
+                        Field(if(exercise=="Subida Escada (Andares)") "Duração — minutos" else "Duração (min)", duration, true) { duration = it; measuredSeconds = null }
+                        if(exercise=="Subida Escada (Andares)") Field("Duração — segundos (0–59)",durationRemainder,true) {durationRemainder=it;measuredSeconds=null}
+                    }
                     if ("distancia_km" in workoutFields) Field("Distância (km)", distance, true) { distance = it }
                     if (exercise in listOf("Caminhada", "Corrida")) GpsDistanceTracker(
                         exercise = exercise,
@@ -178,7 +185,7 @@ import java.time.ZoneOffset
                             val bounded = seconds.coerceIn(0, 86400)
                             duration = workoutMinutes(bounded).toString(); measuredSeconds = bounded; timingSource = "gps"
                         })
-                    measuredSeconds?.let { Text("Tempo medido: ${clockText(it)}. Minutos arredondados para cima; segundos exatos preservados ao salvar sem alterar a duração.", style = MaterialTheme.typography.bodySmall) }
+                    if(exercise!="Subida Escada (Andares)") measuredSeconds?.let { Text("Tempo medido: ${clockText(it)}. Minutos arredondados para cima; segundos exatos preservados ao salvar sem alterar a duração.", style = MaterialTheme.typography.bodySmall) }
                 }
                 Choice("Estado mental", mood, listOf("Normal", "Motivado", "Desmotivado")) { mood = it }
             }
@@ -269,6 +276,7 @@ import java.time.ZoneOffset
                         }
                         else -> {
                             val workoutFields = catalog.workoutFields(exercise)
+                            val stairSeconds = if(exercise=="Subida Escada (Andares)") workoutSeconds(int(duration),int(durationRemainder)) else null
                             val isoSeconds = if ("isometria_segundos" in workoutFields) int(iso) else 0
                             val repetitions = if ("repeticoes" in workoutFields) int(reps) else 0
                             put("isometria_segundos", isoSeconds)
@@ -283,12 +291,16 @@ import java.time.ZoneOffset
                                     extras["origem_tempo_treino"] = JsonPrimitive(timingSource)
                                 }
                             }
+                            if(stairSeconds!=null) {
+                                extras["tempo_treino_segundos"] = JsonPrimitive(stairSeconds)
+                                extras["origem_tempo_treino"] = JsonPrimitive("manual")
+                            }
                             base.copy(data = date, horario = time, group = catalog.group(exercise), exercicio = exercise,
                                 series = if ("series" in workoutFields) int(series) else 0,
                                 repeticoes = repetitions,
                                 loadKg = if ("carga_kg" in workoutFields) catalog.workoutLoad(exercise,withWeight,load) else 0.0,
                                 restSeconds = if ("descanso_seg" in workoutFields) int(rest) else 0,
-                                durationMinutes = if ("duracao_min" in workoutFields) int(duration) else 0,
+                                durationMinutes = if(stairSeconds!=null) workoutMinutes(stairSeconds) else if ("duracao_min" in workoutFields) int(duration) else 0,
                                 distanceKm = if ("distancia_km" in workoutFields) decimal(distance) else 0.0,
                                 extras = JsonObject(extras))
                         }
