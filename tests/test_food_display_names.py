@@ -64,5 +64,6 @@ review_meal(None,date(2026,10,24),{"items":[]},lambda *a,**k:None,"new")
     app = AppTest.from_string(code, default_timeout=40).run()
     app.multiselect(key="new_cum_added").set_value(["169757", "170493"]).run()
     assert not app.exception
-    assert app.number_input(key="new_cum_reading_extra_169757").label == "1. Balança após Arroz (g)"
-    assert app.number_input(key="new_cum_reading_extra_169757_170493").label == "2. Balança após Purê de batata (g)"
+    assert app.multiselect(key="new_cum_added").value == ["169757", "170493"]
+    assert app.number_input(key="new_cum_slot_reading_0").label == "1. Balança após Arroz (g)"
+    assert app.number_input(key="new_cum_slot_reading_1").label == "2. Balança após Purê de batata (g)"
