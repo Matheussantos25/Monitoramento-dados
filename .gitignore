@@ -23,3 +23,13 @@ android-app/**/*.jks
 android-app/**/*.keystore
 android-app/**/*.apk
 android-app/local.properties.example.private
+
+# Cloudflare Pages build and local settings
+pages/node_modules/
+pages/.wrangler/
+pages/dist/
+pages/runtime/
+pages/.dev.vars*
+pages/.env*
+pages/.local/
+pages/public/
