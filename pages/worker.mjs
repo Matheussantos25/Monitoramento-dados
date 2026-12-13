@@ -21,9 +21,11 @@ export async function api(request, config, send=fetch) {
   if (!authorization?.startsWith('Bearer ')) return fail(401)
   try {
     const identity=await send(config.url+'/auth/v1/user',{
-      headers:{apikey:config.publicKey,authorization},redirect:'error',cache:'no-store'
+      // In this Pages runtime redirect 'error' rejects before contacting Supabase.
+      // Never forward authorization to a redirect destination.
+      headers:{apikey:config.publicKey,authorization},redirect:'manual',cache:'no-store'
     })
-    if (!identity.ok) return fail(identity.status>=500?503:401)
+    if (!identity.ok) return fail([400,401,403].includes(identity.status)?401:503)
     const {id,email,created_at,email_confirmed_at}=await identity.json()
     if (!id || !email || !email_confirmed_at) return fail(403)
     if (pathname==='/api/session'){
@@ -33,7 +35,7 @@ export async function api(request, config, send=fetch) {
     if (pathname!=='/api/lookup') return fail(404)
     const target=searchParams.get('target')
     if (!allowedLookup(target)) return fail(400)
-    const r=await send(target,{headers:{'User-Agent':'Solem/1.0 (https://github.com/Matheussantos25/Monitoramento-dados)'},redirect:'error'})
+    const r=await send(target,{headers:{'User-Agent':'Solem/1.0 (https://github.com/Matheussantos25/Monitoramento-dados)'},redirect:'manual'})
     const mime=r.headers.get('Content-Type')?.split(';')[0]
     if (!r.ok || !['application/json','image/png','image/jpeg'].includes(mime)) return fail(502)
     if (+r.headers.get('Content-Length')>4_000_000) return fail(413)

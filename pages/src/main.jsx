@@ -66,10 +66,10 @@ function Login(){
 async function logout(){
   try{await client.auth.signOut({scope:'local'})}finally{storage.forgetSession();location.reload()}
 }
-function Workspace({session}){
+function Workspace({session,retry}){
   const frame=useRef(), latest=useRef(session), mounted=useRef(false)
   latest.current=session
-  const [error,setError]=useState(false),[ready,setReady]=useState(false),[status,setStatus]=useState('Abrindo seu espaço…')
+  const [error,setError]=useState(''),[ready,setReady]=useState(false),[status,setStatus]=useState('Abrindo seu espaço…')
   const [diary,setDiary]=useState(null),[init,setInit]=useState(false)
   useEffect(()=>{
     const listen=event=>{
@@ -80,12 +80,12 @@ function Workspace({session}){
         case 'init':setInit(true);break
         case 'loaded':setStatus('Sincronizando seu histórico…');break
         case 'ready':setReady(true);break
-        case 'failed':setError(true);break
+        case 'failed':setError('Não foi possível iniciar os módulos no navegador. Tente novamente ou abra a versão anterior.');break
         case 'progress':setStatus('Preparando os módulos no navegador…');break
       }
     }
     window.addEventListener('message',listen)
-    const timeout=setTimeout(()=>setError(true),120000)
+    const timeout=setTimeout(()=>setError(previous=>previous||'O carregamento está demorando. Confira a conexão e tente novamente.'),120000)
     return ()=>{window.removeEventListener('message',listen);clearTimeout(timeout)}
   },[])
   const send=async identity=>{
@@ -97,8 +97,11 @@ function Workspace({session}){
   useEffect(()=>{
     if(!init)return
     let alive=true
+    let failure='Seu acesso foi recebido, mas não conseguimos validar a sessão. Tente novamente.'
     const load=async()=>{
       const res=await fetch('/api/session',{headers:{Authorization:'Bearer '+session.access_token},cache:'no-store'})
+      if (res.status===401)failure='Sua sessão expirou. Clique em Sair e entre novamente.'
+      if (res.status===403)failure='Confira a confirmação do seu e-mail antes de entrar.'
       if (!res.ok)throw Error()
       const identity=await res.json()
       if(identity.user.id!==session.user.id)throw Error()
@@ -110,9 +113,10 @@ function Workspace({session}){
       client.from('solem_health_entries').select('kind,details').eq('day',today()).then(({data,error})=>{
         if(alive&&!error&&data)setDiary(summary(data))
       })
+      failure='Não foi possível carregar a biblioteca pessoal. Tente novamente. Seus registros continuam no Supabase.'
       await send(identity)
     }
-    load().catch(()=>{if(alive)setError(true)})
+    load().catch(()=>{if(alive)setError(failure)})
     return ()=>{alive=false}
   },[init,session.access_token])
   const fmt=n=>n==null?'—':n.toLocaleString('pt-BR',{maximumFractionDigits:1})
@@ -123,13 +127,14 @@ function Workspace({session}){
       <h2>Seu dia</h2>
       {diary&&<><div className="metrics">{[['Água',diary.water,'ml'],['Refeições',diary.meals,''],['Calorias',diary.calories,'kcal'],['Proteína',diary.protein,'g']].map(([label,n,unit])=><div key={label}>{label}<strong>{fmt(n)} <small>{unit}</small></strong></div>)}</div>
       {diary.partial&&<p>Valores parciais. Há alimentos sem cálculo.</p>}</>}
-      {error?<div role="alert"><p>Não foi possível abrir todos os módulos. Confira sua conexão ou use o site anterior.</p><button onClick={()=>location.reload()} className="primary">Tentar novamente</button> <a href={classic}>Abrir o site anterior</a></div>:
+      {error?<div role="alert"><p>{error}</p><button onClick={retry} className="primary">Tentar novamente</button> <a href={classic}>Abrir o site anterior</a></div>:
       <div role="status"><progress aria-label="Carregando módulos"/><p>{status}</p></div>}
     </main>}
   </>
 }
 function App(){
   const [session,setSession]=useState()
+  const [attempt,setAttempt]=useState(0)
   useEffect(()=>{
     if(__LOCAL_TEST__){
       setSession({access_token:'local-only',user:{id:'demo'}})
@@ -139,6 +144,6 @@ function App(){
     return ()=>data.subscription.unsubscribe()
   },[])
   if(session===undefined)return <main className="waiting"><Brand/><p>Verificando seu acesso…</p></main>
-  return session?<Workspace session={session} key={session.user.id}/>:<Login/>
+  return session?<Workspace session={session} retry={()=>setAttempt(n=>n+1)} key={session.user.id+'-'+attempt}/>:<Login/>
 }
 createRoot(document.getElementById('root')).render(<App/>)

@@ -10,12 +10,31 @@ const signed=new Request('https://solem.example/api/session',{headers:{Authoriza
 const user=(email,confirmed=true)=>async (url,opts)=>{
   assert.equal(url,config.url+'/auth/v1/user')
   assert.equal(opts.headers.authorization,'Bearer demo')
+  assert.equal(opts.redirect,'manual')
   return Response.json({id:'someone',email,created_at:'2020-01-01',email_confirmed_at:confirmed?'2020-01-01':null})
 }
 test('closed without verification or a confirmed email',async()=>{
   assert.equal((await api(new Request(signed.url),config)).status,401)
   assert.equal((await api(signed,config,user(config.owner,false))).status,403)
   assert.equal((await api(signed,config,async()=>new Response(null,{status:401}))).status,401)
+})
+test('Pages rejects upstream redirects without forwarding session or lookup',async()=>{
+  const redirect=()=>Response.redirect('https://example.test/other')
+  const response=await api(signed,config,async(_,opts)=>{
+    assert.equal(opts.redirect,'manual')
+    return redirect()
+  })
+  assert.equal(response.status,503)
+  const query=new Request('https://solem.example/api/lookup?target=https://freedictionaryapi.com/api/v1/entries/en/test',{headers:signed.headers})
+  let requests=0
+  const lookup=await api(query,config,async(url,opts)=>{
+    if (++requests===1) return user(config.owner)(url,opts)
+    assert.equal(opts.redirect,'manual')
+    assert.equal(opts.headers.authorization,undefined)
+    return redirect()
+  })
+  assert.equal(lookup.status,502)
+  assert.equal(requests,2)
 })
 test('only the verified legacy user receives the protected library',async()=>{
   const owner=await api(signed,config,user(config.owner))
