@@ -1,6 +1,6 @@
 import pytest
 from streamlit.testing.v1 import AppTest
-from solem_workout_timer import duration_seconds, duration_minutes, record_duration_seconds, apply_timing_event
+from solem_workout_timing import duration_seconds, duration_minutes, record_duration_seconds, apply_timing_event
 
 
 def test_exact_duration_and_legacy_round_trip():

@@ -1,5 +1,5 @@
 import pytest
-from solem_workout_timer import apply_timing_event, duration_minutes
+from solem_workout_timing import apply_timing_event, duration_minutes
 
 
 def test_integer_minutes_round_up_and_reject_invalid_values():

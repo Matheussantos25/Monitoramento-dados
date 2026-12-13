@@ -16,7 +16,6 @@ from solem_ui import apply_theme, shell, overview, section_intro, goal_panel
 from solem_health import (training_measure_stats, training_category_stats, training_recommendation,
                           workout_fields, optional_workout_load, workout_load, format_one_decimal, now_local)
 from solem_gps import gps_distance_tracker
-from solem_workout_timer import workout_timer, apply_timing_event, duration_minutes, duration_seconds, record_duration_seconds
 from solem_exercise_guide import exercise_guide
 from solem_account import DEFAULTS, generic_account, personal_study_topics
 
@@ -789,6 +788,9 @@ if pagina == "Saúde":
 # ==========================================
 # ABA 1: REGISTRO DE TREINO 
 # ==========================================
+if pagina in ("Treino", "Evolução física", "Configurações"):
+    import solem_workout_timing as timing
+
 if pagina == "Treino":
     from solem_experience_ui import workout_media
     workout_media()
@@ -843,7 +845,7 @@ if pagina == "Treino":
         fields = workout_fields(exercicio_input)
         if exercicio_input in ("Caminhada", "Corrida"):
             gps_result = gps_distance_tracker(key=f"gps_treino_{exercicio_input}")
-            apply_timing_event(st.session_state, exercicio_input, fields, gps_result, "gps")
+            timing.apply_timing_event(st.session_state, exercicio_input, fields, gps_result, "gps")
         st.markdown("#### Medir tempos")
         rest_key = f"treino_descanso_seg_{exercicio_input}"
         has_rest = "descanso_seg" in fields
@@ -853,9 +855,18 @@ if pagina == "Treino":
         else:
             clock_column = st.container()
         with clock_column:
-            clock_event = workout_timer(exercicio_input, rest_seconds,
-                                        "duracao_min" in fields or "isometria_segundos" in fields, has_rest)
-        clock_applied = apply_timing_event(st.session_state, exercicio_input, fields, clock_event, "timer")
+            # The clock is optional. Keep manual entry usable during a component update.
+            try:
+                from solem_workout_timer import workout_timer
+            except (ImportError, FileNotFoundError):
+                import logging
+                logging.getLogger(__name__).exception("Falha ao carregar o temporizador de treino")
+                st.warning("Temporizador indisponível. Você pode preencher o treino manualmente ou recarregar a página.")
+                clock_event = None
+            else:
+                clock_event = workout_timer(exercicio_input, rest_seconds,
+                                            "duracao_min" in fields or "isometria_segundos" in fields, has_rest)
+        clock_applied = timing.apply_timing_event(st.session_state, exercicio_input, fields, clock_event, "timer")
         if clock_applied and clock_event.get("event") == "configure":
             st.rerun()  # Render the component with the newly synchronized rest value.
         if has_rest:
@@ -933,10 +944,10 @@ if pagina == "Treino":
                                 "isometria_segundos": values.get("isometria_segundos", 0)}
                 if exercicio_input == "Subida Escada (Andares)":
                     try:
-                        exact_seconds = duration_seconds(values["duracao_min"], stair_seconds)
+                        exact_seconds = timing.duration_seconds(values["duracao_min"], stair_seconds)
                     except ValueError as error:
                         st.error(str(error)); st.stop()
-                    values["duracao_min"] = duration_minutes(exact_seconds)
+                    values["duracao_min"] = timing.duration_minutes(exact_seconds)
                     mochila_json["tempo_treino_segundos"] = exact_seconds
                     mochila_json["origem_tempo_treino"] = "manual"
                 elif measured_time and values.get("duracao_min") == measured_time["minutes"]:
@@ -1043,7 +1054,7 @@ if pagina == "Evolução física":
         total_reps = int(pd.to_numeric(df_filtrado['repeticoes'], errors='coerce').fillna(0).sum())
         carga_max = pd.to_numeric(df_filtrado['carga_kg'], errors='coerce').max()
         distancia_total = pd.to_numeric(df_filtrado['distancia_km'], errors='coerce').fillna(0).sum()
-        duracao_total_seg = sum(record_duration_seconds(row) for row in df_filtrado.to_dict('records'))
+        duracao_total_seg = sum(timing.record_duration_seconds(row) for row in df_filtrado.to_dict('records'))
         hoje_data = pd.Timestamp(now_local().date())
         reps_treino_hoje = int(pd.to_numeric(df_filtrado.loc[df_filtrado['data'] == hoje_data, 'repeticoes'], errors='coerce').fillna(0).sum())
         if total_reps > 0 or not ex_selecionados:
@@ -1085,7 +1096,7 @@ if pagina == "Evolução física":
         st.markdown("#### Tempo de cardio e isometria")
         df_dur = df_filtrado[(df_filtrado['isometria_segundos'] > 0) | (df_filtrado['duracao_min'] > 0)].copy()
         if not df_dur.empty:
-            df_dur['tempo_total'] = df_dur.apply(lambda row: row['isometria_segundos'] if row['isometria_segundos'] > 0 else record_duration_seconds(row) / 60, axis=1)
+            df_dur['tempo_total'] = df_dur.apply(lambda row: row['isometria_segundos'] if row['isometria_segundos'] > 0 else timing.record_duration_seconds(row) / 60, axis=1)
             df_dur['tipo_tempo'] = df_dur.apply(lambda row: 'Segundos' if row['isometria_segundos'] > 0 else 'Minutos', axis=1)
             df_dur['dia_formatado'] = df_dur['data'].dt.strftime('%d/%m')
             fig_dur = px.bar(df_dur, x='dia_formatado', y='tempo_total', color='tipo_tempo', text_auto=True, barmode='group')
@@ -1779,7 +1790,7 @@ if pagina in ("Configurações", "Treino", "Estudar"):
                         st.markdown(f"**{formatar_registro(record)}**")
                         st.caption(f"{record['data_formatada']} às {str(record['horario'])[:5]} · Registro #{record_id}")
                         if record['exercicio'] == "Subida Escada (Andares)":
-                            total_seconds = record_duration_seconds(record)
+                            total_seconds = timing.record_duration_seconds(record)
                             st.caption(f"Duração: {total_seconds // 60} min {total_seconds % 60:02d} s")
                     with edit_action:
                         if st.button("Editar", key=f"manage_edit_{pagina}_{record_id}"):
@@ -1929,7 +1940,7 @@ if pagina in ("Configurações", "Treino", "Estudar"):
                     with c5:
                         dur_val = row_data.get('duracao_min', 0)
                         if row_data['exercicio'] == "Subida Escada (Andares)":
-                            old_seconds = record_duration_seconds(row_data)
+                            old_seconds = timing.record_duration_seconds(row_data)
                             edit_minutes = st.number_input("Duração — minutos", min_value=0, max_value=1440, value=old_seconds // 60)
                             edit_seconds = st.number_input("Duração — segundos", min_value=0, max_value=59, value=old_seconds % 60)
                             new_exact_seconds = edit_minutes * 60 + edit_seconds
@@ -1980,7 +1991,7 @@ if pagina in ("Configurações", "Treino", "Estudar"):
                     update_data["distancia_km"] = new_dist
                     if row_data['exercicio'] == "Subida Escada (Andares)":
                         try:
-                            duration_minutes(new_exact_seconds)
+                            timing.duration_minutes(new_exact_seconds)
                         except ValueError as error:
                             st.error(str(error)); st.stop()
                         extras["tempo_treino_segundos"] = new_exact_seconds
